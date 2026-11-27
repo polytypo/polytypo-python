@@ -4,7 +4,8 @@ partially-edited one) and merged afterward -- matching the spec's "keyed by the 
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from polytypo._engine.edits import Edit
 from polytypo._engine.registry import RuleContext
@@ -49,6 +50,8 @@ DIGIT = frozenset(range(0x30, 0x3A))
 DOT = 0x2E
 SENTENCE_DASH = frozenset({0x2013, 0x2014})
 DASHISH = frozenset({0x2D, 0x2011, 0x2013, 0x2014})
+
+_T = TypeVar("_T")
 
 
 def _at(cp: list[int], i: int) -> int:
@@ -232,12 +235,13 @@ def _n2_narrow_before_punctuation(
 
 def _n3_after_short_words(cp: list[int], words: list[str], openish: frozenset[int]) -> list[Edit]:
     patterns = [[ord(c) for c in w] for w in words]
+    by_first = _index_by_first(patterns, _first_chars_cased)
     n = len(cp)
     edits: list[Edit] = []
     a = 0
     while a < n:
         best: list[int] | None = None
-        for pat in patterns:
+        for pat in by_first.get(cp[a], ()):
             if _matches_first_char_lenient(cp, a, pat) and (best is None or len(pat) > len(best)):
                 best = pat
         if best is None:
@@ -264,6 +268,30 @@ def _n3_after_short_words(cp: list[int], words: list[str], openish: frozenset[in
     return edits
 
 
+def _first_chars_exact(pat: list[int]) -> frozenset[int]:
+    return frozenset({pat[0]})
+
+
+def _first_chars_cased(pat: list[int]) -> frozenset[int]:
+    return frozenset({pat[0], simple_uppercase(pat[0])})
+
+
+def _first_chars_spacey(pat: list[int]) -> frozenset[int]:
+    return frozenset({SP}) | NOBREAK if pat[0] == SP else frozenset({pat[0]})
+
+
+def _index_by_first(
+    items: list[_T], first_chars: Callable[[_T], frozenset[int]]
+) -> dict[int, list[_T]]:
+    """Buckets items by every code point their first character can match, keeping the list order
+    inside a bucket so the first of the longest matches still wins."""
+    index: dict[int, list[_T]] = {}
+    for item in items:
+        for c in first_chars(item):
+            index.setdefault(c, []).append(item)
+    return index
+
+
 def _matches_first_char_lenient(cp: list[int], a: int, pattern: list[int]) -> bool:
     n = len(cp)
     for j, w in enumerate(pattern):
@@ -285,12 +313,13 @@ def _matches_first_char_lenient(cp: list[int], a: int, pattern: list[int]) -> bo
 
 def _n4_abbreviations(cp: list[int], abbreviations: list[str]) -> list[Edit]:
     patterns = [[ord(c) for c in s] for s in abbreviations]
+    by_first = _index_by_first(patterns, _first_chars_spacey)
     n = len(cp)
     edits: list[Edit] = []
     a = 0
     while a < n:
         best: list[int] | None = None
-        for pat in patterns:
+        for pat in by_first.get(cp[a], ()):
             if _matches_space_lenient(cp, a, pat) and (best is None or len(pat) > len(best)):
                 best = pat
         if best is None:
@@ -420,9 +449,13 @@ def _n5_units(
     entries.sort(key=lambda e: -len(e[0]))  # stable: longest first
     n = len(cp)
     edits: list[Edit] = []
+    by_first = _index_by_first(entries, lambda e: _first_chars_exact(e[0]))
     for a in range(n):
         match: tuple[list[int], str] | None = None
-        for entry in entries:
+        bucket = by_first.get(cp[a])
+        if bucket is None:
+            continue
+        for entry in bucket:
             if _matches_exact(cp, a, entry[0]):
                 match = entry
                 break
@@ -501,12 +534,13 @@ def _matches_exact(cp: list[int], a: int, pattern: list[int]) -> bool:
 
 def _n6_after_symbols(cp: list[int], symbols: list[str]) -> list[Edit]:
     patterns = [[ord(c) for c in s] for s in symbols]
+    by_first = _index_by_first(patterns, _first_chars_exact)
     n = len(cp)
     edits: list[Edit] = []
     a = 0
     while a < n:
         best: list[int] | None = None
-        for pat in patterns:
+        for pat in by_first.get(cp[a], ()):
             if _matches_exact(cp, a, pat) and (best is None or len(pat) > len(best)):
                 best = pat
         if best is None:
