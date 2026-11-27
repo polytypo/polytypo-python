@@ -106,11 +106,11 @@ class TestA4OnlyRulesEnabledForTheCall:
         assert "quotes" not in ids
         assert "ellipsis" in ids
 
-    def test_never_reports_ranges_unless_turned_on(self) -> None:
+    def test_never_reports_ranges_once_turned_off(self) -> None:
         text = "chapters 3-5"
-        assert "ranges" not in [c.rule_id for c in polytypo.analyze(text, locale="en-US")]
-        turned_on = polytypo.analyze(text, locale="en-US", rules={"ranges": True})
-        assert "ranges" in [c.rule_id for c in turned_on]
+        assert "ranges" in [c.rule_id for c in polytypo.analyze(text, locale="en-US")]
+        turned_off = polytypo.analyze(text, locale="en-US", rules={"ranges": False})
+        assert "ranges" not in [c.rule_id for c in turned_off]
 
 
 class TestA5OffsetsAreCodePointsInsideTheInput:

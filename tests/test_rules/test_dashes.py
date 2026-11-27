@@ -24,9 +24,9 @@ def test_iso_date_is_left_alone() -> None:
 
 
 def test_digit_flanked_dash_is_never_dashes_territory() -> None:
-    # ranges' territory exclusively, unconditionally -- with `ranges` off (the default), a
-    # digit-flanked dash is left untouched by `dashes` rather than reinterpreted.
-    assert polytypo.transform("pages 5-10", locale="en-US") == "pages 5-10"
+    # ranges' territory exclusively, unconditionally -- with `ranges` off, a digit-flanked dash
+    # is left untouched by `dashes` rather than reinterpreted.
+    assert polytypo.transform("pages 5-10", locale="en-US", rules={"ranges": False}) == "pages 5-10"
 
 
 def test_em_paired_writes_the_pair_with_outer_spaces_only_in_es() -> None:

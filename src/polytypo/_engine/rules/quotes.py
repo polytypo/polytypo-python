@@ -24,7 +24,7 @@ SPACELIKE = INLINE_SPACE | BREAK
 # MARKER is a member of both OPENISH and CLOSEISH (modes.md 3.3) -- not "simplified" away,
 # since it's what makes a candidate's verdict independent of which quote glyph its neighbour is
 # across a span boundary.
-OPENISH = frozenset({MARKER, 0x28, 0x5B, 0x7B}) | QUOTEMARK
+OPENISH = frozenset({MARKER, 0x28, 0x5B, 0x7B, 0xBF, 0xA1}) | QUOTEMARK
 CLOSEISH = (
     frozenset(
         {MARKER, 0x29, 0x5D, 0x7D, 0x2C, 0x2E, 0x3B, 0x3A, 0x21, 0x3F, 0x2026, 0x2013, 0x2014}
@@ -33,6 +33,8 @@ CLOSEISH = (
 )
 DASHISH = frozenset({0x2D, 0x2011, 0x2013, 0x2014})
 DELETE_LANDING = QUOTEMARK  # ALNUM handled separately via is_letter/DIGIT check
+GATE_ROUNDS_MAX = 8  # quotes.md 3.5: part of the contract, not a tuning knob
+TYPEWRITER_IDENTITIES = frozenset({0x22, 0x2019})
 
 
 def _at(cp: list[int], i: int) -> int:
@@ -82,6 +84,51 @@ def _skip_right(cp: list[int], i: int) -> int:
     return _at(cp, j)
 
 
+def _v1id(v: int) -> int:
+    return 0x2019 if v == 0x27 else v
+
+
+def _step_to_mark(
+    cp: list[int], a: int, step: int, space_right: set[int], space_left: set[int]
+) -> int:
+    """quotes.md 3.2 `next` (step 1) and `prev` (step -1) of the quoted-lone-mark veto: a run of
+    inline space is skipped exactly where `nbsp` can insert one. -1 when there is no such index."""
+    n = len(cp)
+    near, far = (space_right, space_left) if step == 1 else (space_left, space_right)
+    k = a + step
+    if cp[a] in near:
+        while 0 <= k < n and cp[k] in INLINE_SPACE:
+            k += step
+    elif 0 <= k < n and cp[k] in INLINE_SPACE:
+        k2 = k
+        while 0 <= k2 < n and cp[k2] in INLINE_SPACE:
+            k2 += step
+        if 0 <= k2 < n and cp[k2] in far:
+            k = k2
+        else:
+            return -1
+    return k if 0 <= k < n else -1
+
+
+def _is_quoted_lone_mark(
+    cp: list[int], i: int, space_right: set[int], space_left: set[int]
+) -> bool:
+    gid = _v1id(cp[i])
+    if gid not in TYPEWRITER_IDENTITIES:
+        return False
+    for step in (1, -1):
+        m = _step_to_mark(cp, i, step, space_right, space_left)
+        if m < 0:
+            continue
+        mid = _v1id(cp[m])
+        if mid not in TYPEWRITER_IDENTITIES or mid == gid:
+            continue
+        o = _step_to_mark(cp, m, step, space_right, space_left)
+        if o >= 0 and _v1id(cp[o]) == gid:
+            return True
+    return False
+
+
 def _compute_candidates(cp: list[int], locale_data: dict[str, Any]) -> list[Candidate]:
     space_right, space_left = _locale_skip_sets(locale_data)
     veto_indices = _quote_ambiguity.compute_ambiguous_indices(cp, locale_data)
@@ -125,8 +172,7 @@ def _compute_candidates(cp: list[int], locale_data: dict[str, Any]) -> list[Cand
             can_close = False
 
         # V1: same-V1-identity adjacency veto.
-        def v1id(v: int) -> int:
-            return 0x2019 if v == 0x27 else v
+        v1id = _v1id
 
         gap_insertable = g in space_right or g in space_left
         left_vetoed = v1id(llit) == v1id(g) or (
@@ -136,6 +182,10 @@ def _compute_candidates(cp: list[int], locale_data: dict[str, Any]) -> list[Cand
             rlit in INLINE_SPACE and v1id(rskip) == v1id(g) and gap_insertable
         )
         if left_vetoed or right_vetoed:
+            can_open = False
+            can_close = False
+
+        if _is_quoted_lone_mark(cp, i, space_right, space_left):
             can_open = False
             can_close = False
 
@@ -230,7 +280,7 @@ def _certify(
     cp: list[int], initial_pairs: list[tuple[int, int]], locale_data: dict[str, Any]
 ) -> list[tuple[int, int]]:
     a = initial_pairs
-    while True:
+    for _ in range(GATE_ROUNDS_MAX):
         if not a:
             return a
         rendered, index_map = _render(cp, a, locale_data)
@@ -245,6 +295,7 @@ def _certify(
             a = [p for p in a if p != worst]
         else:
             a = a_prime
+    return []
 
 
 def scan(cp: list[int], locale_data: dict[str, Any], ctx: RuleContext) -> list[Edit]:

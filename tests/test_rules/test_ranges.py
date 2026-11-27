@@ -1,5 +1,5 @@
-"""spec/rules/ranges.md guard-level cases. `ranges` is opt-in (default off), so every case here
-passes `rules={"ranges": True}` explicitly."""
+"""spec/rules/ranges.md guard-level cases. `ranges` is on by default (spec 1.33.0); the cases
+here pass `rules={"ranges": True}` explicitly so they hold whatever the default is."""
 
 from __future__ import annotations
 
@@ -10,8 +10,12 @@ def _t(text: str) -> str:
     return polytypo.transform(text, locale="en-US", rules={"ranges": True})
 
 
-def test_off_by_default() -> None:
-    assert polytypo.transform("pages 5-10", locale="en-US") == "pages 5-10"
+def test_on_by_default() -> None:
+    assert polytypo.transform("pages 5-10", locale="en-US") == _t("pages 5-10")
+
+
+def test_can_be_turned_off() -> None:
+    assert polytypo.transform("pages 5-10", locale="en-US", rules={"ranges": False}) == "pages 5-10"
 
 
 def test_digit_flanked_dash_promotes_to_range() -> None:
@@ -82,7 +86,9 @@ class TestClosedUpSymbols:
 
     def test_takes_the_spaced_token_away_from_dashes(self) -> None:
         # Through spec 1.2.0 `dashes` converted this with DEFAULT options.
-        assert polytypo.transform("$15 - $20", locale="en-US") == "$15 - $20"
+        assert (
+            polytypo.transform("$15 - $20", locale="en-US", rules={"ranges": False}) == "$15 - $20"
+        )
         assert _t("$15 - $20") == f"$15{WJ}{EN}{WJ}$20"
         # Only a MATCHED symbol moves a token between rules.
         assert polytypo.transform("$15 - €20", locale="en-US") == "$15—€20"

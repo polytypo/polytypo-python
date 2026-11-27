@@ -1,4 +1,4 @@
-"""spec/rules/ranges.md -- order 25, default OFF, locale data: dash.range."""
+"""spec/rules/ranges.md -- order 25, default on, locale data: dash.range."""
 
 from __future__ import annotations
 
